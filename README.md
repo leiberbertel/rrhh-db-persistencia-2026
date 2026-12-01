@@ -279,13 +279,13 @@ Guarde cada imagen con su nombre, por ejemplo `apellido_01_docker_version.png`.
 
 ### Aplicar la migración
 
-Si su volumen ya existía antes de la Entrega 3, `04_entrega3.sql` no se ejecuta solo. Aplíquelo una vez (pide la clave de `poli01`):
+Si su volumen ya existía antes de la Entrega 3, `04_entrega3.sql` no se ejecuta solo. Aplíquelo una vez desde la carpeta del repositorio, con el contenedor encendido (toma la clave de `poli01` de su `.env`):
 
 ```powershell
-Get-Content init/04_entrega3.sql | docker exec -i mysql-rrhh mysql -upoli01 -p rrhh
+$pw = (Get-Content .env | Where-Object { $_ -like 'POLI01_PASSWORD=*' }) -replace '^POLI01_PASSWORD=',''; Get-Content init/04_entrega3.sql -Raw | docker exec -i -e MYSQL_PWD=$pw mysql-rrhh mysql -upoli01 --default-character-set=utf8mb4 rrhh
 ```
 
-Si reinicia desde cero (`docker compose down -v`), se aplica automáticamente.
+Si aparece `Duplicate column name 'empl_direccion'`, la migración ya estaba aplicada. No use `docker compose down -v` para esto: borra la base y los datos que haya agregado. Solo en una base nueva el script se aplica automáticamente.
 
 ### Levantar el servidor
 
