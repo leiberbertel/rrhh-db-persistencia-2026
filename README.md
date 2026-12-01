@@ -25,7 +25,13 @@ No hace falta instalar MySQL Server en Windows. Solo se necesita **Docker Deskto
 └── init/                ← scripts que MySQL ejecuta en orden la primera vez
     ├── 01_setup.sql     ← crea la base rrhh y da permisos a poli01
     ├── 02_tablas.sql    ← CREATE TABLE del modelo
-    └── 03_datos.sql     ← INSERT de datos de prueba
+    ├── 03_datos.sql     ← INSERT de datos de prueba
+    └── 04_entrega3.sql  ← Entrega 3: dirección, ciudad y marca de retiro en empleados
+server/                  ← Entrega 3: socket servidor (Python)
+    ├── servidor.py      ← recibe peticiones JSON por TCP y responde
+    ├── operaciones.py   ← INSERT, SELECT, UPDATE y DELETE con transacciones
+    ├── base_datos.py    ← conexión a MySQL con los datos del .env
+    └── requirements.txt
 ```
 
 ## Datos de conexión
@@ -266,3 +272,47 @@ Guarde cada imagen con su nombre, por ejemplo `apellido_01_docker_version.png`.
 9. **PowerShell** con la salida de `SHOW GRANTS` del usuario `poli01` (comando de la *Prueba rápida*).
 10. **MySQL Workbench**: ventana de configuración de la conexión (host `127.0.0.1`, usuario `poli01`) con el mensaje *Successfully made the MySQL connection*.
 11. **MySQL Workbench**: panel *Schemas* con la base `rrhh` desplegada mostrando sus tablas, y el resultado de `SELECT * FROM empleados;`.
+
+---
+
+## 8. Entrega 3: socket servidor
+
+### Aplicar la migración
+
+Si su volumen ya existía antes de la Entrega 3, `04_entrega3.sql` no se ejecuta solo. Aplíquelo una vez (pide la clave de `poli01`):
+
+```powershell
+Get-Content init/04_entrega3.sql | docker exec -i mysql-rrhh mysql -upoli01 -p rrhh
+```
+
+Si reinicia desde cero (`docker compose down -v`), se aplica automáticamente.
+
+### Levantar el servidor
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r server/requirements.txt
+.venv\Scripts\python server/servidor.py 0.0.0.0 5000
+```
+
+El servidor lee la clave de `poli01` y el puerto de MySQL del `.env`. Escucha en todas las interfaces, así que un cliente de otro PC de la red puede conectarse a la IP de este equipo (Windows puede pedir permiso en el firewall). En consola solo muestra conexiones y si cada operación salió bien; los datos se ven únicamente en el cliente.
+
+### Protocolo
+
+Un objeto JSON por línea (UTF-8, terminado en `\n`) en cada sentido. Las llaves de `datos` son los nombres de las columnas.
+
+| `op`     | `tabla`                                                                | `datos`                                   | Resultado |
+|----------|------------------------------------------------------------------------|-------------------------------------------|-----------|
+| `INSERT` | `paises`, `ciudades`, `localizaciones`, `departamentos`, `cargos`, `empleados` | columnas sin el ID                  | la fila creada |
+| `SELECT` | `empleados`                                                            | `{"empl_ID": 7}`                          | el empleado con cargo, departamento, ciudad y país |
+| `SELECT` | cualquiera de las anteriores o `historico`                             | `{}`                                      | la tabla completa |
+| `UPDATE` | `empleados`                                                            | `empl_ID` + columnas a cambiar            | el empleado actualizado |
+| `DELETE` | `empleados`                                                            | `{"empl_ID": 7}`                          | el empleado marcado como retirado y la fila del histórico |
+
+```json
+{"op": "UPDATE", "tabla": "empleados", "datos": {"empl_ID": 7, "empl_direccion": "Calle 10 # 5-20", "empl_ciudad_ID": 2}}
+{"ok": true, "mensaje": "Empleado 7 actualizado", "filas": [{"empl_ID": 7, "empl_direccion": "Calle 10 # 5-20", "ciudad": "Bogotá", "...": "..."}]}
+{"ok": false, "error": "El empleado 99 no existe"}
+```
+
+Cada petición corre en su propia transacción: si algo falla se hace `ROLLBACK` y no queda ningún cambio a medias. `DELETE` no borra la fila: inserta en `historico` y marca `empl_borrado = 1` con la fecha de retiro, en la misma transacción. Fechas y decimales viajan como texto (`"1995-04-12"`, `"4000000.00"`).
