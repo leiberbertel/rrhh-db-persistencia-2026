@@ -15,8 +15,21 @@ TABLAS_INSERT = [
 
 TABLAS_SELECT = TABLAS_INSERT + ["historico"]
 
+LLAVES = {
+    "paises": "pais_ID",
+    "ciudades": "ciud_ID",
+    "localizaciones": "localiz_ID",
+    "departamentos": "dpto_ID",
+    "cargos": "cargo_ID",
+    "empleados": "empl_ID",
+}
+
 
 class ErrorConexion(Exception):
+    pass
+
+
+class OperacionCancelada(Exception):
     pass
 
 
@@ -104,7 +117,27 @@ def pedir_entero(etiqueta: str, obligatorio: bool = True) -> int | None:
             print("  Ingrese un número entero válido.")
 
 
-def capturar_insert() -> dict | None:
+def registros(conexion: Conexion, tabla: str) -> dict:
+    respuesta = conexion.enviar({"op": "SELECT", "tabla": tabla, "datos": {}})
+    if not respuesta.get("ok"):
+        raise OperacionCancelada(f"No se pudo consultar {tabla}: {respuesta.get('error', 'error desconocido')}")
+    llave = LLAVES[tabla]
+    return {fila[llave]: fila for fila in respuesta.get("filas", [])}
+
+
+def pedir_id(conexion: Conexion, etiqueta: str, tabla: str, obligatorio: bool = True) -> int | None:
+    existentes = registros(conexion, tabla)
+    if not existentes:
+        raise OperacionCancelada(f"No hay registros en {tabla}. Cree uno primero.")
+    while True:
+        valor = pedir_entero(etiqueta, obligatorio)
+        if valor is None or valor in existentes:
+            return valor
+        disponibles = ", ".join(str(i) for i in sorted(existentes))
+        print(f"  No existe ese ID en {tabla}. IDs disponibles: {disponibles}")
+
+
+def capturar_insert(conexion: Conexion) -> dict | None:
     print("\nTablas disponibles para INSERT:")
     for i, t in enumerate(TABLAS_INSERT, 1):
         print(f"  {i}. {t}")
@@ -130,9 +163,7 @@ def capturar_insert() -> dict | None:
 
     elif tabla == "departamentos":
         datos["dpto_nombre"] = pedir_texto("Nombre del departamento (dpto_nombre)")
-        localiz = pedir_entero("ID de localización (dpto_localiz_ID, Enter si no aplica)", obligatorio=False)
-        if localiz is not None:
-            datos["dpto_localiz_ID"] = localiz
+        datos["dpto_localiz_ID"] = pedir_id(conexion, "ID de localización (dpto_localiz_ID)", "localizaciones")
 
     elif tabla == "cargos":
         datos["cargo_nombre"] = pedir_texto("Nombre del cargo (cargo_nombre)")
@@ -252,19 +283,23 @@ def menu(conexion: Conexion) -> None:
 
         opcion = input("Elija una opción: ").strip()
 
-        if opcion == "1":
-            peticion = capturar_insert()
-        elif opcion == "2":
-            peticion = capturar_select()
-        elif opcion == "3":
-            peticion = capturar_update()
-        elif opcion == "4":
-            peticion = capturar_delete()
-        elif opcion == "5":
-            print("Desconectando...")
-            return
-        else:
-            print("Opción no válida.")
+        try:
+            if opcion == "1":
+                peticion = capturar_insert(conexion)
+            elif opcion == "2":
+                peticion = capturar_select()
+            elif opcion == "3":
+                peticion = capturar_update()
+            elif opcion == "4":
+                peticion = capturar_delete()
+            elif opcion == "5":
+                print("Desconectando...")
+                return
+            else:
+                print("Opción no válida.")
+                continue
+        except OperacionCancelada as motivo:
+            print(f"\n[CANCELADO] {motivo}")
             continue
 
         if peticion:
