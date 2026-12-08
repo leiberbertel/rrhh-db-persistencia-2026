@@ -1,6 +1,9 @@
 import json
 import socket
 
+TIEMPO_CONEXION = 5
+TIEMPO_RESPUESTA = 30
+
 TABLAS_INSERT = [
     "paises",
     "ciudades",
@@ -13,8 +16,41 @@ TABLAS_INSERT = [
 TABLAS_SELECT = TABLAS_INSERT + ["historico"]
 
 
+class ErrorConexion(Exception):
+    pass
+
+
+class Conexion:
+    def __init__(self, ip: str, puerto: int) -> None:
+        self.sock = socket.create_connection((ip, puerto), timeout=TIEMPO_CONEXION)
+        self.sock.settimeout(TIEMPO_RESPUESTA)
+        self.lectura = self.sock.makefile("r", encoding="utf-8")
+
+    def enviar(self, peticion: dict) -> dict:
+        mensaje = json.dumps(peticion, ensure_ascii=False) + "\n"
+        try:
+            self.sock.sendall(mensaje.encode("utf-8"))
+            linea = self.lectura.readline()
+        except socket.timeout:
+            raise ErrorConexion(f"El servidor no respondió en {TIEMPO_RESPUESTA} segundos.")
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            raise ErrorConexion("Se perdió la conexión con el servidor.")
+        if not linea:
+            raise ErrorConexion("El servidor cerró la conexión.")
+        try:
+            return json.loads(linea)
+        except json.JSONDecodeError:
+            return {"ok": False, "error": "El servidor envió una respuesta que no es JSON válido."}
+
+    def cerrar(self) -> None:
+        try:
+            self.lectura.close()
+            self.sock.close()
+        except OSError:
+            pass
+
+
 def imprimir_tabla(filas: list[dict]) -> None:
-    """Muestra una lista de diccionarios en formato de tabla en consola."""
     if not filas:
         print("(Sin registros para mostrar)")
         return
@@ -37,17 +73,7 @@ def imprimir_tabla(filas: list[dict]) -> None:
     print(separador)
 
 
-def enviar_peticion(sock: socket.socket, archivo_lectura, peticion: dict) -> None:
-    """Envía un JSON terminado en salto de línea y muestra la respuesta."""
-    mensaje_json = json.dumps(peticion, ensure_ascii=False) + "\n"
-    sock.sendall(mensaje_json.encode("utf-8"))
-
-    linea_respuesta = archivo_lectura.readline()
-    if not linea_respuesta:
-        print("\n[ERROR] El servidor cerró la conexión.")
-        return
-
-    respuesta = json.loads(linea_respuesta)
+def mostrar_respuesta(respuesta: dict) -> None:
     print()
     if respuesta.get("ok"):
         print(f"[OK] {respuesta.get('mensaje', 'Operación exitosa')}")
@@ -201,49 +227,71 @@ def capturar_delete() -> dict:
     return {"op": "DELETE", "tabla": "empleados", "datos": {"empl_ID": empl_id}}
 
 
-def main() -> None:
-    print("=== Cliente Socket RRHH ===")
-    ip = input("IP del servidor [127.0.0.1]: ").strip() or "127.0.0.1"
-    puerto = pedir_entero("Puerto del servidor [5000]", obligatorio=False) or 5000
-
+def conectar(ip: str, puerto: int) -> Conexion | None:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.connect((ip, puerto))
-            archivo_lectura = sock.makefile("r", encoding="utf-8")
-            print(f"\nConectado a {ip}:{puerto}")
-
-            while True:
-                print("\n--- MENÚ DE OPERACIONES ---")
-                print("1. INSERT (crear registro)")
-                print("2. SELECT (consultar)")
-                print("3. UPDATE (actualizar empleado)")
-                print("4. DELETE (retirar empleado a histórico)")
-                print("5. Salir")
-
-                opcion = input("Elija una opción: ").strip()
-
-                if opcion == "1":
-                    peticion = capturar_insert()
-                elif opcion == "2":
-                    peticion = capturar_select()
-                elif opcion == "3":
-                    peticion = capturar_update()
-                elif opcion == "4":
-                    peticion = capturar_delete()
-                elif opcion == "5":
-                    print("Desconectando...")
-                    break
-                else:
-                    print("Opción no válida.")
-                    continue
-
-                if peticion:
-                    enviar_peticion(sock, archivo_lectura, peticion)
-
+        return Conexion(ip, puerto)
     except ConnectionRefusedError:
         print(f"\n[ERROR] No se pudo conectar a {ip}:{puerto}. Verifique que server/servidor.py esté encendido.")
-    except KeyboardInterrupt:
+    except socket.timeout:
+        print(f"\n[ERROR] {ip}:{puerto} no respondió en {TIEMPO_CONEXION} segundos. Revise la IP y el firewall.")
+    except socket.gaierror:
+        print(f"\n[ERROR] La dirección '{ip}' no es válida.")
+    except OSError as error:
+        print(f"\n[ERROR] No se pudo conectar a {ip}:{puerto}: {error}")
+    return None
+
+
+def menu(conexion: Conexion) -> None:
+    while True:
+        print("\n--- MENÚ DE OPERACIONES ---")
+        print("1. INSERT (crear registro)")
+        print("2. SELECT (consultar)")
+        print("3. UPDATE (actualizar empleado)")
+        print("4. DELETE (retirar empleado a histórico)")
+        print("5. Salir")
+
+        opcion = input("Elija una opción: ").strip()
+
+        if opcion == "1":
+            peticion = capturar_insert()
+        elif opcion == "2":
+            peticion = capturar_select()
+        elif opcion == "3":
+            peticion = capturar_update()
+        elif opcion == "4":
+            peticion = capturar_delete()
+        elif opcion == "5":
+            print("Desconectando...")
+            return
+        else:
+            print("Opción no válida.")
+            continue
+
+        if peticion:
+            mostrar_respuesta(conexion.enviar(peticion))
+
+
+def main() -> None:
+    print("=== Cliente Socket RRHH ===")
+    conexion = None
+    try:
+        ip = input("IP del servidor [127.0.0.1]: ").strip() or "127.0.0.1"
+        puerto = pedir_entero("Puerto del servidor [5000]", obligatorio=False) or 5000
+        if not 1 <= puerto <= 65535:
+            print("\n[ERROR] El puerto debe estar entre 1 y 65535.")
+            return
+        conexion = conectar(ip, puerto)
+        if conexion is None:
+            return
+        print(f"\nConectado a {ip}:{puerto}")
+        menu(conexion)
+    except ErrorConexion as error:
+        print(f"\n[ERROR] {error} Vuelva a ejecutar el cliente cuando el servidor esté disponible.")
+    except (KeyboardInterrupt, EOFError):
         print("\nCliente cerrado por el usuario.")
+    finally:
+        if conexion is not None:
+            conexion.cerrar()
 
 
 if __name__ == "__main__":
