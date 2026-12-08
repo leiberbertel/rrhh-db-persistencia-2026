@@ -105,6 +105,10 @@ class Conexion:
             pass
 
 
+def texto(valor) -> str:
+    return "" if valor is None else str(valor)
+
+
 def imprimir_tabla(filas: list[dict]) -> None:
     if not filas:
         print("(Sin registros para mostrar)")
@@ -112,7 +116,7 @@ def imprimir_tabla(filas: list[dict]) -> None:
 
     columnas = list(filas[0].keys())
     anchos = {
-        col: max(len(str(col)), *(len(str(f.get(col, ""))) for f in filas))
+        col: max(len(str(col)), *(len(texto(f.get(col))) for f in filas))
         for col in columnas
     }
 
@@ -123,7 +127,7 @@ def imprimir_tabla(filas: list[dict]) -> None:
     print(encabezado)
     print(separador)
     for fila in filas:
-        linea = "| " + " | ".join(str(fila.get(c, "")).ljust(anchos[c]) for c in columnas) + " |"
+        linea = "| " + " | ".join(texto(fila.get(c)).ljust(anchos[c]) for c in columnas) + " |"
         print(linea)
     print(separador)
 
