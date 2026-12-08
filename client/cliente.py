@@ -288,35 +288,30 @@ def capturar_select() -> dict | None:
     return {"op": "SELECT", "tabla": tabla, "datos": datos}
 
 
-def capturar_update() -> dict | None:
+def elegir_empleado_activo(conexion: Conexion, accion: str) -> int:
+    empl_id = pedir_id(conexion, f"ID del empleado a {accion} (empl_ID)", "empleados")
+    respuesta = conexion.enviar({"op": "SELECT", "tabla": "empleados", "datos": {"empl_ID": empl_id}})
+    if not respuesta.get("ok"):
+        raise OperacionCancelada(respuesta.get("error", "No se pudo consultar el empleado."))
+    mostrar_respuesta(respuesta)
+    if respuesta["filas"][0].get("empl_borrado"):
+        raise OperacionCancelada(f"El empleado {empl_id} ya está retirado.")
+    return empl_id
+
+
+def capturar_update(conexion: Conexion) -> dict | None:
     print("\nActualizar empleado (UPDATE):")
-    empl_id = pedir_entero("ID del empleado a actualizar (empl_ID)")
+    empl_id = elegir_empleado_activo(conexion, "actualizar")
     datos = {"empl_ID": empl_id}
 
-    print("Deje vacío (Enter) los campos que NO desea modificar:")
-    direccion = pedir_texto("Nueva dirección (empl_direccion)", obligatorio=False)
-    if direccion is not None:
-        datos["empl_direccion"] = direccion
-
-    ciudad_id = pedir_entero("Nuevo ID de ciudad (empl_ciudad_ID)", obligatorio=False)
-    if ciudad_id is not None:
-        datos["empl_ciudad_ID"] = ciudad_id
-
-    sueldo = pedir_texto("Nuevo sueldo, ej. 4500000.00 (empl_sueldo)", obligatorio=False)
-    if sueldo is not None:
-        datos["empl_sueldo"] = sueldo
-
-    email = pedir_texto("Nuevo email (empl_email)", obligatorio=False)
-    if email is not None:
-        datos["empl_email"] = email
-
-    cargo_id = pedir_entero("Nuevo ID de cargo (empl_cargo_ID)", obligatorio=False)
-    if cargo_id is not None:
-        datos["empl_cargo_ID"] = cargo_id
-
-    dpto_id = pedir_entero("Nuevo ID de departamento (empl_dpto_ID)", obligatorio=False)
-    if dpto_id is not None:
-        datos["empl_dpto_ID"] = dpto_id
+    print("\nDeje vacío (Enter) los campos que NO desea modificar:")
+    for campo in CAMPOS["empleados"]:
+        valor = pedir_campo(conexion, campo, False, "Enter para no cambiar")
+        if campo["col"] == "empl_gerente_ID" and valor == empl_id:
+            print("  Un empleado no puede ser su propio gerente; este campo no se cambia.")
+            continue
+        if valor is not None:
+            datos[campo["col"]] = valor
 
     if len(datos) == 1:
         print("No se ingresó ningún campo para actualizar.")
@@ -325,9 +320,13 @@ def capturar_update() -> dict | None:
     return {"op": "UPDATE", "tabla": "empleados", "datos": datos}
 
 
-def capturar_delete() -> dict:
+def capturar_delete(conexion: Conexion) -> dict | None:
     print("\nRetirar empleado (DELETE -> marca empl_borrado=1 e inserta en historico):")
-    empl_id = pedir_entero("ID del empleado a retirar (empl_ID)")
+    empl_id = elegir_empleado_activo(conexion, "retirar")
+    confirmacion = input(f"¿Confirma el retiro del empleado {empl_id}? (s/n): ").strip().lower()
+    if confirmacion != "s":
+        print("Retiro cancelado.")
+        return None
     return {"op": "DELETE", "tabla": "empleados", "datos": {"empl_ID": empl_id}}
 
 
@@ -362,9 +361,9 @@ def menu(conexion: Conexion) -> None:
             elif opcion == "2":
                 peticion = capturar_select()
             elif opcion == "3":
-                peticion = capturar_update()
+                peticion = capturar_update(conexion)
             elif opcion == "4":
-                peticion = capturar_delete()
+                peticion = capturar_delete(conexion)
             elif opcion == "5":
                 print("Desconectando...")
                 return
