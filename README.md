@@ -32,6 +32,8 @@ server/                  ← Entrega 3: socket servidor (Python)
     ├── operaciones.py   ← INSERT, SELECT, UPDATE y DELETE con transacciones
     ├── base_datos.py    ← conexión a MySQL con los datos del .env
     └── requirements.txt
+client/                  ← Entrega 3: socket cliente (Python)
+    └── cliente.py       ← menú en consola que captura datos, envía peticiones y muestra resultados
 ```
 
 ## Datos de conexión
@@ -275,7 +277,7 @@ Guarde cada imagen con su nombre, por ejemplo `apellido_01_docker_version.png`.
 
 ---
 
-## 8. Entrega 3: socket servidor
+## 8. Entrega 3: socket servidor y socket cliente
 
 ### Aplicar la migración
 
@@ -316,3 +318,24 @@ Un objeto JSON por línea (UTF-8, terminado en `\n`) en cada sentido. Las llaves
 ```
 
 Cada petición corre en su propia transacción: si algo falla se hace `ROLLBACK` y no queda ningún cambio a medias. `DELETE` no borra la fila: inserta en `historico` y marca `empl_borrado = 1` con la fecha de retiro, en la misma transacción. Fechas y decimales viajan como texto (`"1995-04-12"`, `"4000000.00"`).
+
+### Ejecutar el cliente
+
+El cliente solo usa la biblioteca estándar de Python, así que no necesita instalar nada. El servidor debe estar encendido antes de abrirlo.
+
+```powershell
+python client/cliente.py
+```
+
+Al iniciar pide dos datos:
+
+| Dato | Valor por defecto | Cuándo cambiarlo |
+|------|-------------------|------------------|
+| IP del servidor | `127.0.0.1` | Si el servidor corre en otro PC, escriba la IP de ese equipo (la ve con `ipconfig`, en *Dirección IPv4*) |
+| Puerto del servidor | `5000` | Si el servidor se inició con otro puerto |
+
+Para conectarse desde otro PC, ambos equipos deben estar en la misma red, el servidor debe iniciarse con `0.0.0.0` (como en el comando de arriba) y el firewall de Windows del equipo servidor debe permitir Python en el puerto 5000.
+
+El menú tiene INSERT, SELECT, UPDATE y DELETE. Antes de enviar, el cliente valida los datos: textos dentro del tamaño de la columna, email, fechas `AAAA-MM-DD`, montos y que los IDs relacionados existan (si no, muestra los disponibles). UPDATE y DELETE muestran primero el empleado y no permiten modificar uno retirado; DELETE pide confirmación.
+
+Si el servidor no está encendido, no responde en 30 segundos o se cae durante la sesión, el cliente muestra el motivo y termina sin errores de Python. Si MySQL está apagado, el servidor responde que la base de datos no está disponible.
