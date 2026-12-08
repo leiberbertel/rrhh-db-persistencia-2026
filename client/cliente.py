@@ -132,12 +132,31 @@ def imprimir_tabla(filas: list[dict]) -> None:
     print(separador)
 
 
+def imprimir_registro(fila: dict) -> None:
+    ancho = max(len(col) for col in fila)
+    linea = "-" * (ancho + 3 + max(len(texto(v)) for v in fila.values()))
+    print(linea)
+    for col, valor in fila.items():
+        print(f"{col.ljust(ancho)} : {texto(valor)}")
+    print(linea)
+
+
+def imprimir_filas(filas: list[dict]) -> None:
+    columnas = {tuple(fila.keys()) for fila in filas}
+    if len(filas) == 1 or len(columnas) > 1:
+        for i, fila in enumerate(filas):
+            if i:
+                print()
+            imprimir_registro(fila)
+    else:
+        imprimir_tabla(filas)
+
+
 def mostrar_respuesta(respuesta: dict) -> None:
     print()
     if respuesta.get("ok"):
         print(f"[OK] {respuesta.get('mensaje', 'Operación exitosa')}")
-        filas = respuesta.get("filas", [])
-        imprimir_tabla(filas)
+        imprimir_filas(respuesta.get("filas", []))
     else:
         print(f"[ERROR] {respuesta.get('error', 'Error desconocido')}")
 
