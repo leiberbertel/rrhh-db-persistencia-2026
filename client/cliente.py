@@ -1,5 +1,8 @@
 import json
+import re
 import socket
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 TIEMPO_CONEXION = 5
 TIEMPO_RESPUESTA = 30
@@ -23,6 +26,45 @@ LLAVES = {
     "cargos": "cargo_ID",
     "empleados": "empl_ID",
 }
+
+CAMPOS = {
+    "paises": [
+        {"col": "pais_nombre", "etiqueta": "Nombre del país", "tipo": "texto", "max": 60, "obligatorio": True},
+    ],
+    "ciudades": [
+        {"col": "ciud_pais_ID", "etiqueta": "ID del país", "tipo": "id", "tabla": "paises", "obligatorio": True},
+        {"col": "ciud_nombre", "etiqueta": "Nombre de la ciudad", "tipo": "texto", "max": 60, "obligatorio": True},
+    ],
+    "localizaciones": [
+        {"col": "localiz_ciudad_ID", "etiqueta": "ID de la ciudad", "tipo": "id", "tabla": "ciudades", "obligatorio": True},
+        {"col": "localiz_direccion", "etiqueta": "Dirección", "tipo": "texto", "max": 100, "obligatorio": True},
+    ],
+    "departamentos": [
+        {"col": "dpto_nombre", "etiqueta": "Nombre del departamento", "tipo": "texto", "max": 60, "obligatorio": True},
+        {"col": "dpto_localiz_ID", "etiqueta": "ID de localización", "tipo": "id", "tabla": "localizaciones", "obligatorio": True},
+    ],
+    "cargos": [
+        {"col": "cargo_nombre", "etiqueta": "Nombre del cargo", "tipo": "texto", "max": 60, "obligatorio": True},
+        {"col": "cargo_sueldo_minimo", "etiqueta": "Sueldo mínimo, ej. 2000000.00", "tipo": "decimal", "obligatorio": True},
+        {"col": "cargo_sueldo_maximo", "etiqueta": "Sueldo máximo, ej. 5000000.00", "tipo": "decimal", "obligatorio": True},
+    ],
+    "empleados": [
+        {"col": "empl_primer_nombre", "etiqueta": "Primer nombre", "tipo": "texto", "max": 40, "obligatorio": True},
+        {"col": "empl_segundo_nombre", "etiqueta": "Segundo nombre", "tipo": "texto", "max": 40},
+        {"col": "empl_email", "etiqueta": "Email", "tipo": "email", "obligatorio": True},
+        {"col": "empl_fecha_nac", "etiqueta": "Fecha de nacimiento AAAA-MM-DD", "tipo": "fecha", "obligatorio": True},
+        {"col": "empl_sueldo", "etiqueta": "Sueldo, ej. 4000000.00", "tipo": "decimal", "obligatorio": True},
+        {"col": "empl_comision", "etiqueta": "Comisión, ej. 0.00", "tipo": "decimal"},
+        {"col": "empl_cargo_ID", "etiqueta": "ID del cargo", "tipo": "id", "tabla": "cargos", "obligatorio": True},
+        {"col": "empl_dpto_ID", "etiqueta": "ID del departamento", "tipo": "id", "tabla": "departamentos", "obligatorio": True},
+        {"col": "empl_gerente_ID", "etiqueta": "ID del gerente", "tipo": "id", "tabla": "empleados", "activos": True},
+        {"col": "empl_direccion", "etiqueta": "Dirección", "tipo": "texto", "max": 100},
+        {"col": "empl_ciudad_ID", "etiqueta": "ID de la ciudad", "tipo": "id", "tabla": "ciudades"},
+    ],
+}
+
+PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAXIMO_DECIMAL = Decimal("99999999.99")
 
 
 class ErrorConexion(Exception):
@@ -96,14 +138,57 @@ def mostrar_respuesta(respuesta: dict) -> None:
         print(f"[ERROR] {respuesta.get('error', 'Error desconocido')}")
 
 
-def pedir_texto(etiqueta: str, obligatorio: bool = True) -> str | None:
-    valor = input(f"  {etiqueta}: ").strip()
-    if not valor and not obligatorio:
-        return None
-    while obligatorio and not valor:
-        print("  Este campo es obligatorio.")
+def pedir_texto(etiqueta: str, obligatorio: bool = True, maximo: int | None = None) -> str | None:
+    while True:
         valor = input(f"  {etiqueta}: ").strip()
-    return valor
+        if not valor:
+            if not obligatorio:
+                return None
+            print("  Este campo es obligatorio.")
+        elif maximo and len(valor) > maximo:
+            print(f"  Máximo {maximo} caracteres.")
+        else:
+            return valor
+
+
+def pedir_email(etiqueta: str, obligatorio: bool = True) -> str | None:
+    while True:
+        valor = pedir_texto(etiqueta, obligatorio, 100)
+        if valor is None or PATRON_EMAIL.match(valor):
+            return valor
+        print("  Ingrese un email válido, ej. nombre@empresa.com")
+
+
+def pedir_fecha(etiqueta: str, obligatorio: bool = True) -> str | None:
+    while True:
+        valor = pedir_texto(etiqueta, obligatorio)
+        if valor is None:
+            return None
+        try:
+            fecha = date.fromisoformat(valor)
+        except ValueError:
+            print("  Use el formato AAAA-MM-DD, ej. 1995-04-12")
+            continue
+        if fecha > date.today():
+            print("  La fecha no puede ser futura.")
+            continue
+        return fecha.isoformat()
+
+
+def pedir_decimal(etiqueta: str, obligatorio: bool = True) -> str | None:
+    while True:
+        valor = pedir_texto(etiqueta, obligatorio)
+        if valor is None:
+            return None
+        try:
+            numero = Decimal(valor.replace(",", ""))
+        except InvalidOperation:
+            print("  Ingrese un número, ej. 4000000.00")
+            continue
+        if not numero.is_finite() or numero < 0 or numero > MAXIMO_DECIMAL:
+            print(f"  El valor debe estar entre 0 y {MAXIMO_DECIMAL}.")
+            continue
+        return f"{numero:.2f}"
 
 
 def pedir_entero(etiqueta: str, obligatorio: bool = True) -> int | None:
@@ -125,9 +210,16 @@ def registros(conexion: Conexion, tabla: str) -> dict:
     return {fila[llave]: fila for fila in respuesta.get("filas", [])}
 
 
-def pedir_id(conexion: Conexion, etiqueta: str, tabla: str, obligatorio: bool = True) -> int | None:
+def pedir_id(
+    conexion: Conexion, etiqueta: str, tabla: str, obligatorio: bool = True, activos: bool = False
+) -> int | None:
     existentes = registros(conexion, tabla)
+    if activos:
+        existentes = {i: f for i, f in existentes.items() if not f.get("empl_borrado")}
     if not existentes:
+        if not obligatorio:
+            print(f"  No hay registros disponibles en {tabla}; se deja vacío.")
+            return None
         raise OperacionCancelada(f"No hay registros en {tabla}. Cree uno primero.")
     while True:
         valor = pedir_entero(etiqueta, obligatorio)
@@ -135,6 +227,21 @@ def pedir_id(conexion: Conexion, etiqueta: str, tabla: str, obligatorio: bool = 
             return valor
         disponibles = ", ".join(str(i) for i in sorted(existentes))
         print(f"  No existe ese ID en {tabla}. IDs disponibles: {disponibles}")
+
+
+def pedir_campo(conexion: Conexion, campo: dict, obligatorio: bool, ayuda: str) -> str | int | None:
+    etiqueta = f"{campo['etiqueta']} ({campo['col']}"
+    etiqueta += ")" if obligatorio else f", {ayuda})"
+    tipo = campo["tipo"]
+    if tipo == "texto":
+        return pedir_texto(etiqueta, obligatorio, campo.get("max"))
+    if tipo == "email":
+        return pedir_email(etiqueta, obligatorio)
+    if tipo == "fecha":
+        return pedir_fecha(etiqueta, obligatorio)
+    if tipo == "decimal":
+        return pedir_decimal(etiqueta, obligatorio)
+    return pedir_id(conexion, etiqueta, campo["tabla"], obligatorio, campo.get("activos", False))
 
 
 def capturar_insert(conexion: Conexion) -> dict | None:
@@ -150,48 +257,14 @@ def capturar_insert(conexion: Conexion) -> dict | None:
     datos = {}
 
     print(f"\nIngrese los datos para '{tabla}' (sin ID):")
-    if tabla == "paises":
-        datos["pais_nombre"] = pedir_texto("Nombre del país (pais_nombre)")
+    for campo in CAMPOS[tabla]:
+        obligatorio = campo.get("obligatorio", False)
+        valor = pedir_campo(conexion, campo, obligatorio, "opcional, Enter para omitir")
+        if valor is not None:
+            datos[campo["col"]] = valor
 
-    elif tabla == "ciudades":
-        datos["ciud_pais_ID"] = pedir_entero("ID del país (ciud_pais_ID)")
-        datos["ciud_nombre"] = pedir_texto("Nombre de la ciudad (ciud_nombre)")
-
-    elif tabla == "localizaciones":
-        datos["localiz_ciudad_ID"] = pedir_entero("ID de la ciudad (localiz_ciudad_ID)")
-        datos["localiz_direccion"] = pedir_texto("Dirección (localiz_direccion)")
-
-    elif tabla == "departamentos":
-        datos["dpto_nombre"] = pedir_texto("Nombre del departamento (dpto_nombre)")
-        datos["dpto_localiz_ID"] = pedir_id(conexion, "ID de localización (dpto_localiz_ID)", "localizaciones")
-
-    elif tabla == "cargos":
-        datos["cargo_nombre"] = pedir_texto("Nombre del cargo (cargo_nombre)")
-        datos["cargo_sueldo_minimo"] = pedir_texto("Sueldo mínimo, ej. 2000000.00 (cargo_sueldo_minimo)")
-        datos["cargo_sueldo_maximo"] = pedir_texto("Sueldo máximo, ej. 5000000.00 (cargo_sueldo_maximo)")
-
-    elif tabla == "empleados":
-        datos["empl_primer_nombre"] = pedir_texto("Primer nombre (empl_primer_nombre)")
-        segundo = pedir_texto("Segundo nombre (opcional)", obligatorio=False)
-        if segundo:
-            datos["empl_segundo_nombre"] = segundo
-        datos["empl_email"] = pedir_texto("Email (empl_email)")
-        datos["empl_fecha_nac"] = pedir_texto("Fecha de nacimiento YYYY-MM-DD (empl_fecha_nac)")
-        datos["empl_sueldo"] = pedir_texto("Sueldo, ej. 4000000.00 (empl_sueldo)")
-        comision = pedir_texto("Comisión, ej. 0.00 (opcional)", obligatorio=False)
-        if comision:
-            datos["empl_comision"] = comision
-        datos["empl_cargo_ID"] = pedir_entero("ID del cargo (empl_cargo_ID)")
-        datos["empl_dpto_ID"] = pedir_entero("ID del departamento (empl_dpto_ID)")
-        gerente = pedir_entero("ID del gerente (empl_gerente_ID, Enter si es NULL)", obligatorio=False)
-        if gerente is not None:
-            datos["empl_gerente_ID"] = gerente
-        direccion = pedir_texto("Dirección (empl_direccion, opcional)", obligatorio=False)
-        if direccion:
-            datos["empl_direccion"] = direccion
-        ciudad_id = pedir_entero("ID de ciudad (empl_ciudad_ID, opcional)", obligatorio=False)
-        if ciudad_id is not None:
-            datos["empl_ciudad_ID"] = ciudad_id
+    if tabla == "cargos" and Decimal(datos["cargo_sueldo_maximo"]) < Decimal(datos["cargo_sueldo_minimo"]):
+        raise OperacionCancelada("El sueldo máximo no puede ser menor que el sueldo mínimo.")
 
     return {"op": "INSERT", "tabla": tabla, "datos": datos}
 
