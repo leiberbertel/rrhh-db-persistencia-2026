@@ -186,7 +186,10 @@ def ejecutar(peticion):
     if not isinstance(datos, dict):
         raise ErrorPeticion("datos debe ser un objeto JSON")
 
-    conexion = conectar()
+    try:
+        conexion = conectar()
+    except mysql.connector.Error:
+        raise ErrorPeticion("La base de datos no está disponible. Verifique que el contenedor mysql-rrhh esté encendido")
     try:
         conexion.start_transaction()
         cur = conexion.cursor(dictionary=True)
